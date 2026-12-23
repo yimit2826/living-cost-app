@@ -1050,9 +1050,9 @@ function pasteRead(btn) {
   var r = parseBankMsgs($('pasteIn').value);
   if (!r.items.length) { $('pasteBox').innerHTML = '<div class="note bad">Tidak ada pesan Danamon yang dikenali. Pastikan yang ditempel adalah pesan transaksi dari Danamon.</div>'; return; }
   $('pasteBox').innerHTML = '<div class="empty"><span class="spin"></span> Memeriksa yang sudah tercatat…</div>';
-  guard(btn, api('listTransactions', { q: 'ref wa', limit: 5000 })).then(function (ex) {
+  guard(btn, api('listTransactions', { q: 'ref ', limit: 10000 })).then(function (ex) {
     var ada = {};
-    ex.items.forEach(function (t) { var m = /Ref WA:([\w,]+)/.exec(t.catatan || ''); if (m) m[1].split(',').forEach(function (k) { ada[k] = true; }); });
+    ex.items.forEach(function (t) { var m = /Ref (?:WA|HP):([\w,]+)/.exec(t.catatan || ''); if (m) m[1].split(',').forEach(function (k) { ada[k] = true; }); });
     st.paste = r.items;
     var h = '<div class="sm mut" style="margin:8px 0">' + r.items.length + ' transaksi terbaca' + (r.tidakDikenali ? ', ' + r.tidakDikenali + ' pesan tidak dikenali' : '') + '. Periksa lalu simpan.</div>';
     r.items.forEach(function (it, i) {
