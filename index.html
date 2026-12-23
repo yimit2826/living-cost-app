@@ -121,6 +121,13 @@ details.card>div{margin-top:10px}
       <div class="sm mut" style="margin-top:4px">Bisa: "gaji 8jt", "bensin 50k kemarin", "listrik 450.000 tgl 5"</div>
       <div class="row" style="margin-top:8px"><button class="btn alt grow" data-act="quickFill">Isi form</button><button class="btn grow" data-act="quickSave">Simpan langsung</button></div>
     </div>
+    <div class="card" id="pasteCard">
+      <h3>📋 Tempel pesan bank (Danamon)</h3>
+      <div class="sm mut">Di WhatsApp, tekan lama pesan Danamon (boleh pilih beberapa sekaligus), Salin, lalu tempel di sini. Kartu kredit, dana masuk, debit rekening, dan beli valas dikenali otomatis.</div>
+      <textarea id="pasteIn" rows="4" placeholder="Tempel pesan Danamon di sini…" style="margin-top:8px"></textarea>
+      <button class="btn full" style="margin-top:8px" data-act="pasteRead">Baca pesan</button>
+      <div id="pasteBox"></div>
+    </div>
     <div class="card" id="rcptCard">
       <h3>🧾 Foto struk</h3>
       <div class="sm mut">Foto struk belanja, jumlah/tanggal/toko dibaca otomatis lalu kamu cek sebelum menyimpan.</div>
@@ -460,7 +467,7 @@ function loadHome() {
 }
 function renderHome(d) {
   var h = '<div class="row sp" style="margin-bottom:8px"><button class="btn ghost" data-act="homeMonth" data-d="-1">‹</button><b>' + esc(d.label) + '</b><button class="btn ghost" data-act="homeMonth" data-d="1">›</button></div>';
-  h += '<div class="stats"><div class="stat"><small>Pemasukan</small><b class="grn">' + rpc(d.masuk) + '</b></div><div class="stat"><small>Pengeluaran</small><b class="red">' + rpc(d.keluar) + '</b></div><div class="stat"><small>Sisa uang</small><b class="' + (d.sisa < 0 ? 'red' : '') + '">' + rpc(d.sisa) + '</b></div></div><div style="height:12px"></div>';
+  h += '<div class="stats"><div class="stat"><small>Pemasukan</small><b class="grn">' + rpc(d.masuk) + '</b></div><div class="stat"><small>Pengeluaran</small><b class="red">' + rpc(d.keluar) + '</b></div><div class="stat"><small>Sisa uang</small><b class="' + (d.sisa < 0 ? 'red' : '') + '">' + rpc(d.sisa) + '</b></div></div><div style="height:12px"></div><button class="btn alt full" data-act="ledger" style="margin-bottom:12px">📒 Buku Besar rekening &amp; kartu</button>';
   if (d.pending > 0) h += '<div class="note info row sp"><span>📥 ' + d.pending + ' transaksi perlu review</span><button class="btn sm" data-act="goReview">Review</button></div>';
   if (!d.adaPemasukan && d.keluar > 0) h += '<div class="note info">Belum ada pemasukan bulan ini. Catat gaji lewat Tambah → Pemasukan agar "Sisa uang" akurat.</div>';
   if (d.prediksi) {
@@ -488,11 +495,11 @@ function renderHome(d) {
   if (!f.target) h += '<div class="sm mut">Akan dihitung otomatis setelah ada riwayat pengeluaran (target = 6x rata-rata pengeluaran bulanan).</div>';
   else h += '<div class="row sp"><span class="mut">Tersedia (tunai + bank)</span><b>' + rp(f.tersedia) + '</b></div><div class="bar" style="margin:6px 0"><i style="width:' + f.persen + '%"></i></div><div class="sm mut">Target ' + rp(f.target) + ' (6x ' + rp(f.rataPengeluaran) + '). Cukup untuk ±' + f.bulanCukup + ' bulan.</div>';
   h += '</div>';
-  h += '<div class="card"><div class="row sp"><h3 style="margin:0">Saldo rekening</h3><button class="btn ghost sm" data-act="shareSummary">Kirim ringkasan ke WA</button></div><div id="homeAcc" class="sm mut" style="margin-top:6px"><span class="spin"></span></div></div>';
+  h += '<div class="card"><div class="row sp"><h3 style="margin:0">Saldo rekening <span class="sm mut" style="font-weight:400">(ketuk untuk buku besar)</span></h3><button class="btn ghost sm" data-act="shareSummary">Kirim ringkasan ke WA</button></div><div id="homeAcc" class="sm mut" style="margin-top:6px"><span class="spin"></span></div></div>';
   $('v-home').innerHTML = h;
   api('getAccounts').then(function (a) {
     $('homeAcc').className = '';
-    $('homeAcc').innerHTML = a.map(function (x) { return '<div class="row sp item"><span>' + esc(x.nama) + ' <span class="mut sm">' + esc(x.jenis) + '</span></span><b class="' + (x.saldo < 0 ? 'red' : '') + '">' + rp(x.saldo) + '</b></div>'; }).join('');
+    $('homeAcc').innerHTML = a.map(function (x) { return '<div class="row sp item" data-act="ledger" data-akun="' + esc(x.nama) + '" style="cursor:pointer"><span>' + esc(x.nama) + ' <span class="mut sm">' + esc(x.jenis) + '</span></span><b class="' + (x.saldo < 0 ? 'red' : '') + '">' + rp(x.saldo) + '</b></div>'; }).join('');
   }).catch(function () { $('homeAcc').textContent = 'Gagal memuat saldo'; });
 }
 
@@ -887,8 +894,198 @@ var H = {
   lcLogout: function () { confirmBox('Putuskan perangkat ini? Alamat dan kode akses dihapus dari HP.', 'Putuskan').then(function (r) { if (r) window.__lcLogout(); }); },
   moveRcpt: function (d, el) { $('secOut').innerHTML = '<span class="spin"></span> Memindahkan…'; guard(el, api('moveReceiptsFromGallery')).then(function (r) { $('secOut').textContent = r.diproses + ' foto struk diproses. Galeri kini hanya berisi foto biasa.'; }).catch(function (e) { $('secOut').textContent = ''; fail(e); }); },
   scanNow: function (d, el) { $('secOut').innerHTML = '<span class="spin"></span> Memeriksa…'; guard(el, api('runStatementScanNow')).then(function (r) { $('secOut').textContent = r.imported + ' transaksi baru diimpor' + (r.gagal.length ? '. Catatan: ' + r.gagal.join('; ') : '') + '.'; markDirty(); }).catch(function (e) { $('secOut').textContent = ''; fail(e); }); },
+  ledger: function (d) { openLedger(d.akun || ''); },
+  ledgerClose: function () { closeModal(); },
+  ledgerQuick: function (d) { var r = ledgerRange(d.k); $('lgDari').value = r[0]; $('lgSampai').value = r[1]; showLedger(); },
+  ledgerShow: function () { showLedger(); },
+  ledgerCsv: function () { ledgerCsv(); },
+  pasteRead: function (d, el) { pasteRead(el); },
+  pasteSave: function (d, el) { pasteSave(el); },
   pinGo: function () { tryPin(); }
 };
+
+// ================= BUKU BESAR =================
+function ledgerRange(kind) {
+  var t = todayStr(), p = t.split('-');
+  if (kind === 'bln') return [p[0] + '-' + p[1] + '-01', t];
+  if (kind === 'lalu') { var ym = ymShift(p[0] + '-' + p[1], -1); var q = ym.split('-'); var last = new Date(Number(q[0]), Number(q[1]), 0).getDate(); return [ym + '-01', ym + '-' + pad2(last)]; }
+  if (kind === '30') return [dateShift(t, -29), t];
+  if (kind === '90') return [dateShift(t, -89), t];
+  return [p[0] + '-01-01', t];
+}
+function openLedger(akun) {
+  var r = ledgerRange('bln');
+  openModal('<div class="row sp"><h3 style="margin:0">📒 Buku Besar</h3><button class="btn ghost sm" data-act="ledgerClose">Tutup</button></div>' +
+    '<label>Rekening / kartu</label><select id="lgAkun"><option>Memuat…</option></select>' +
+    '<div class="row"><div class="grow"><label>Dari</label><input id="lgDari" type="date" value="' + r[0] + '"></div><div class="grow"><label>Sampai</label><input id="lgSampai" type="date" value="' + r[1] + '"></div></div>' +
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="btn alt sm" data-act="ledgerQuick" data-k="bln">Bulan ini</button><button class="btn alt sm" data-act="ledgerQuick" data-k="lalu">Bulan lalu</button><button class="btn alt sm" data-act="ledgerQuick" data-k="30">30 hari</button><button class="btn alt sm" data-act="ledgerQuick" data-k="90">90 hari</button><button class="btn alt sm" data-act="ledgerQuick" data-k="thn">Tahun ini</button></div>' +
+    '<button class="btn full" style="margin-top:10px" data-act="ledgerShow">Tampilkan</button><div id="lgOut" style="margin-top:10px"></div>');
+  $('modal').onclick = null;
+  api('getAccounts').then(function (accs) {
+    st.ledgerAccs = accs;
+    $('lgAkun').innerHTML = accs.map(function (a) { return '<option value="' + esc(a.nama) + '"' + (a.nama === akun ? ' selected' : '') + '>' + esc(a.nama) + ' (' + esc(a.jenis) + ')</option>'; }).join('');
+    $('lgAkun').onchange = showLedger; $('lgDari').onchange = showLedger; $('lgSampai').onchange = showLedger;
+    showLedger();
+  }).catch(fail);
+}
+function ledgerDelta(t, akun) {
+  if (t.tipe === 'masuk') return t.akun === akun ? t.jumlah : 0;
+  if (t.tipe === 'keluar') return t.akun === akun ? -t.jumlah : 0;
+  var d = 0; if (t.akun === akun) d -= t.jumlah; if (t.akunTujuan === akun) d += t.jumlah; return d;
+}
+function showLedger() {
+  var akun = $('lgAkun').value, dari = $('lgDari').value, sampai = $('lgSampai').value;
+  if (!akun || !dari || !sampai) return;
+  if (dari > sampai) { var x = dari; dari = sampai; sampai = x; $('lgDari').value = dari; $('lgSampai').value = sampai; }
+  var acc = (st.ledgerAccs || []).filter(function (a) { return a.nama === akun; })[0] || { saldoAwal: 0, jenis: '' };
+  $('lgOut').innerHTML = '<div class="empty"><span class="spin"></span></div>';
+  var token = showLedger.n = (showLedger.n || 0) + 1;
+  api('listTransactions', { akun: akun, limit: 100000 }).then(function (r) {
+    if (token !== showLedger.n) return;
+    var items = r.items.slice().reverse();
+    items.sort(function (a, b) { return a.tanggal < b.tanggal ? -1 : (a.tanggal > b.tanggal ? 1 : 0); });
+    var awal = acc.saldoAwal, rows = [], masuk = 0, keluar = 0;
+    items.forEach(function (t) {
+      var d = ledgerDelta(t, akun);
+      if (!d) return;
+      if (t.tanggal < dari) { awal += d; return; }
+      if (t.tanggal > sampai) return;
+      rows.push({ t: t, d: d });
+      if (d > 0) masuk += d; else keluar -= d;
+    });
+    var saldo = awal;
+    rows.forEach(function (x) { saldo += x.d; x.saldo = saldo; });
+    st.ledger = { akun: akun, dari: dari, sampai: sampai, awal: awal, akhir: saldo, masuk: masuk, keluar: keluar, rows: rows };
+    var kk = acc.jenis === 'Kartu Kredit';
+    var h = '<div class="stats"><div class="stat"><small>Masuk</small><b class="grn">' + rpc(masuk) + '</b></div><div class="stat"><small>Keluar</small><b class="red">' + rpc(keluar) + '</b></div><div class="stat"><small>Saldo akhir</small><b class="' + (saldo < 0 ? 'red' : '') + '">' + rpc(saldo) + '</b></div></div>';
+    if (kk) h += '<div class="sm mut" style="margin-top:6px">Kartu kredit: saldo minus = tagihan yang belum dibayar.</div>';
+    h += '<div class="item row sp" style="margin-top:8px"><span class="mut">Saldo awal (' + esc(dari.split('-').reverse().join('-')) + ')</span><b class="' + (awal < 0 ? 'red' : '') + '">' + rp(awal) + '</b></div>';
+    if (!rows.length) h += '<div class="empty">Tidak ada transaksi di rentang ini.</div>';
+    rows.forEach(function (x) {
+      var t = x.t, lawan = t.tipe === 'transfer' ? (t.akun === akun ? '→ ' + t.akunTujuan : '← ' + t.akun) : '';
+      h += '<div class="item"><div class="row sp"><span>' + esc(t.deskripsi) +
+        (/^Otomatis/.test(t.sumber || '') ? ' <span class="tag">⚡</span>' : '') +
+        (t.status === 'pending_review' ? ' <span class="tag amb">review</span>' : '') +
+        '</span><b class="' + (x.d < 0 ? 'red' : 'grn') + '" style="white-space:nowrap;margin-left:8px">' + (x.d < 0 ? '-' : '+') + rp(Math.abs(x.d)).replace('Rp ', 'Rp ') + '</b></div>' +
+        '<div class="row sp sm mut"><span>' + esc(t.label) + (lawan ? ' · ' + esc(lawan) : '') + '</span><span>Saldo ' + rp(x.saldo) + '</span></div></div>';
+    });
+    h += '<div class="item row sp"><b>Saldo akhir (' + esc(sampai.split('-').reverse().join('-')) + ')</b><b class="' + (saldo < 0 ? 'red' : '') + '">' + rp(saldo) + '</b></div>';
+    if (rows.length) h += '<button class="btn alt full" style="margin-top:10px" data-act="ledgerCsv">⬇️ Ekspor CSV</button>';
+    $('lgOut').innerHTML = h;
+  }).catch(function (e) { $('lgOut').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; });
+}
+function ledgerCsv() {
+  var L = st.ledger; if (!L) return;
+  var q = function (s) { s = String(s == null ? '' : s); return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  var out = ['Buku Besar;' + q(L.akun), 'Periode;' + L.dari + ' s/d ' + L.sampai, '', 'Tanggal;Keterangan;Masuk;Keluar;Saldo', L.dari + ';Saldo awal;;;' + Math.round(L.awal)];
+  L.rows.forEach(function (x) { out.push(x.t.tanggal + ';' + q(x.t.deskripsi) + ';' + (x.d > 0 ? Math.round(x.d) : '') + ';' + (x.d < 0 ? Math.round(-x.d) : '') + ';' + Math.round(x.saldo)); });
+  out.push(L.sampai + ';Saldo akhir;' + Math.round(L.masuk) + ';' + Math.round(L.keluar) + ';' + Math.round(L.akhir));
+  var name = 'BukuBesar_' + L.akun.replace(/[^\w]+/g, '_') + '_' + L.dari + '_' + L.sampai + '.csv';
+  shareFileOrDownload(new File(['\ufeff' + out.join('\r\n')], name, { type: 'text/csv' }), 'Buku besar ' + L.akun).catch(fail);
+}
+
+// ================= TEMPEL PESAN BANK (DANAMON) =================
+function angkaBank(s) {
+  s = String(s || '').replace(/\s/g, ''); if (!s) return NaN;
+  var sep = Math.max(s.lastIndexOf('.'), s.lastIndexOf(',')), dec = '';
+  if (sep !== -1 && s.length - sep - 1 === 2) { dec = s.slice(sep + 1); s = s.slice(0, sep); }
+  s = s.replace(/[.,]/g, ''); if (!/^\d+$/.test(s)) return NaN;
+  return Number(s) + (dec ? Number(dec) / 100 : 0);
+}
+function tglBank(d) { var p = d.split('/'); var y = p[2].length === 2 ? '20' + p[2] : p[2]; return y + '-' + pad2(p[1]) + '-' + pad2(p[0]); }
+function hashBank(s) { var h = 5381; s = s.replace(/\s+/g, ' ').trim(); for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+function rapikanMerchantDanamon(m) {
+  var s = String(m || '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/([A-Z])([A-Z][a-z]{1,3})$/, '$1').replace(/\s[A-Z][a-z]{0,3}$/, '');
+  return s.trim();
+}
+function parseBankMsgs(text) {
+  var s = String(text || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ');
+  var out = [], deb = [], mas = [], m;
+  var reKK = /Transaksi Kartu Kredit Danamon\s*(\d{3,4})\s+di\s+(.+?)\s+sebesar\s+([A-Z]{3})\s*([\d.,]+)\s+pada\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(\d{1,2}:\d{2}(?::\d{2})?)/gi;
+  while ((m = reKK.exec(s))) {
+    var kur = m[3].toUpperCase(), n = angkaBank(m[4]);
+    out.push({ ref: hashBank(m[0]), tipe: 'keluar', akun: 'Kartu Kredit Danamon', akunTujuan: '', tanggal: tglBank(m[5]), jam: m[6],
+      deskripsi: rapikanMerchantDanamon(m[2]), jumlah: kur === 'IDR' ? Math.round(n) : '', mataUang: kur, asli: n,
+      catatan: 'Jam ' + m[6] + ' | Kartu ..' + m[1] + ' | Merchant asli: ' + m[2].trim() + (kur !== 'IDR' ? ' | ' + kur + ' ' + m[4] : '') });
+  }
+  var reMasuk = /Dana masuk ke rek(?:ening)?\s+(?:Danamon\s+)?Anda\s+(\S+)\s+dr\s+(.+?)\s+sbsr\s+([A-Z]{3})\s*([\d.,]+)\s+tgl\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(\d{1,2}:\d{2}(?::\d{2})?)/gi;
+  while ((m = reMasuk.exec(s))) mas.push({ ref: hashBank(m[0]), rek: m[1], dari: m[2], kur: m[3].toUpperCase(), n: angkaBank(m[4]), tanggal: tglBank(m[5]), jam: m[6] });
+  var reDebit = /transaksi Debit Rekening pada rekening\s+(\S+)\s+sebesar\s+([A-Z]{3})\s*([\d.,]+)\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\s+(\d{1,2}:\d{2}(?::\d{2})?)/gi;
+  while ((m = reDebit.exec(s))) deb.push({ ref: hashBank(m[0]), rek: m[1], kur: m[2].toUpperCase(), n: angkaBank(m[3]), tanggal: tglBank(m[4]), jam: m[5] });
+  // Pasangan beli valas: debit IDR + dana masuk valas pada detik yang sama -> transfer Rp -> Valas
+  mas.forEach(function (x) {
+    if (x.kur !== 'IDR') {
+      var pair = null;
+      deb.forEach(function (d) { if (!pair && !d.used && d.kur === 'IDR' && d.tanggal === x.tanggal && d.jam === x.jam) pair = d; });
+      if (pair) {
+        pair.used = true; x.used = true;
+        out.push({ ref: x.ref + ',' + pair.ref, tipe: 'transfer', akun: 'Danamon_Rp', akunTujuan: 'Danamon_Valas', tanggal: x.tanggal, jam: x.jam,
+          deskripsi: 'Beli ' + x.kur + ' ' + String(x.n).replace('.', ','), jumlah: Math.round(pair.n), mataUang: 'IDR',
+          catatan: 'Jam ' + x.jam + ' | ' + x.kur + ' ' + x.n + ' x kurs ' + Math.round(pair.n / x.n) });
+        return;
+      }
+    }
+  });
+  mas.forEach(function (x) {
+    if (x.used) return;
+    var valas = x.kur !== 'IDR';
+    out.push({ ref: x.ref, tipe: 'masuk', akun: valas ? 'Danamon_Valas' : 'Danamon_Rp', akunTujuan: '', tanggal: x.tanggal, jam: x.jam,
+      deskripsi: 'Dana masuk dari ' + x.dari, jumlah: valas ? '' : Math.round(x.n), mataUang: x.kur, asli: x.n,
+      catatan: 'Jam ' + x.jam + ' | Rek ' + x.rek + (valas ? ' | ' + x.kur + ' ' + x.n : '') });
+  });
+  deb.forEach(function (d) {
+    if (d.used) return;
+    var valas = d.kur !== 'IDR';
+    out.push({ ref: d.ref, tipe: 'keluar', akun: valas ? 'Danamon_Valas' : 'Danamon_Rp', akunTujuan: '', tanggal: d.tanggal, jam: d.jam,
+      deskripsi: 'Debit rekening Danamon', jumlah: valas ? '' : Math.round(d.n), mataUang: d.kur, asli: d.n,
+      catatan: 'Jam ' + d.jam + ' | Rek ' + d.rek + (valas ? ' | ' + d.kur + ' ' + d.n : '') });
+  });
+  out.sort(function (a, b) { var x = a.tanggal + a.jam, y = b.tanggal + b.jam; return x < y ? -1 : (x > y ? 1 : 0); });
+  var total = (s.match(/Nsb Yth|Dana masuk/gi) || []).length;
+  var dikenali = out.reduce(function (n, x) { return n + x.ref.split(',').length; }, 0);
+  return { items: out, tidakDikenali: Math.max(0, total - dikenali) };
+}
+function pasteRead(btn) {
+  var r = parseBankMsgs($('pasteIn').value);
+  if (!r.items.length) { $('pasteBox').innerHTML = '<div class="note bad">Tidak ada pesan Danamon yang dikenali. Pastikan yang ditempel adalah pesan transaksi dari Danamon.</div>'; return; }
+  $('pasteBox').innerHTML = '<div class="empty"><span class="spin"></span> Memeriksa yang sudah tercatat…</div>';
+  guard(btn, api('listTransactions', { q: 'ref wa', limit: 5000 })).then(function (ex) {
+    var ada = {};
+    ex.items.forEach(function (t) { var m = /Ref WA:([\w,]+)/.exec(t.catatan || ''); if (m) m[1].split(',').forEach(function (k) { ada[k] = true; }); });
+    st.paste = r.items;
+    var h = '<div class="sm mut" style="margin:8px 0">' + r.items.length + ' transaksi terbaca' + (r.tidakDikenali ? ', ' + r.tidakDikenali + ' pesan tidak dikenali' : '') + '. Periksa lalu simpan.</div>';
+    r.items.forEach(function (it, i) {
+      it.dobel = it.ref.split(',').some(function (k) { return ada[k]; });
+      var warna = it.tipe === 'masuk' ? 'grn' : (it.tipe === 'transfer' ? '' : 'red');
+      var label = it.tipe === 'transfer' ? it.akun + ' → ' + it.akunTujuan : it.akun;
+      h += '<div class="item"><div class="row sp" style="align-items:flex-start"><label style="margin:0;display:flex;gap:10px;align-items:flex-start;flex:1;text-align:left;color:var(--tx)"><input type="checkbox" id="pk' + i + '"' + (it.dobel ? '' : ' checked') + ' style="width:22px;height:22px;flex:0 0 22px;margin:2px 0 0"><span>' + esc(it.deskripsi) + '</span></label><b class="' + warna + '" style="margin-left:8px">' + (it.tipe === 'masuk' ? '+' : (it.tipe === 'transfer' ? '⇄' : '-')) + '</b></div>' +
+        '<div class="sm mut">' + esc(it.tanggal.split('-').reverse().join('-')) + ' ' + esc(it.jam) + ' · ' + esc(label) + (it.dobel ? ' · <span class="amb">sudah tercatat</span>' : '') + '</div>' +
+        (it.mataUang !== 'IDR' ? '<div class="sm amb">' + esc(it.mataUang + ' ' + it.asli) + ': isi nominal dalam Rupiah</div>' : '') +
+        '<input id="pj' + i + '" type="number" inputmode="numeric" placeholder="Nominal Rp" value="' + esc(it.jumlah) + '" style="margin-top:4px"></div>';
+    });
+    h += '<button class="btn full" style="margin-top:10px" data-act="pasteSave">Simpan yang dicentang</button>';
+    $('pasteBox').innerHTML = h;
+  }).catch(function (e) { $('pasteBox').innerHTML = ''; fail(e); });
+}
+function pasteSave(btn) {
+  var list = (st.paste || []).map(function (it, i) { return { it: it, on: $('pk' + i) && $('pk' + i).checked, j: Number($('pj' + i) && $('pj' + i).value) }; }).filter(function (x) { return x.on; });
+  if (!list.length) { toast('Tidak ada yang dicentang', true); return; }
+  var kosong = list.filter(function (x) { return !(x.j > 0); });
+  if (kosong.length) { toast('Isi nominal Rupiah untuk ' + kosong.length + ' transaksi', true); return; }
+  busy(btn, true);
+  var ok = 0, i = 0;
+  (function next() {
+    if (i >= list.length) {
+      busy(btn, false); toast(ok + ' transaksi disimpan'); markDirty();
+      $('pasteIn').value = ''; $('pasteBox').innerHTML = '<div class="note">' + ok + ' transaksi Danamon tersimpan.</div>'; st.paste = null; return;
+    }
+    var x = list[i++], it = x.it;
+    api('saveTransaction', { tipe: it.tipe, jumlah: x.j, deskripsi: it.deskripsi, tanggal: it.tanggal, akun: it.akun, akunTujuan: it.akunTujuan, catatan: it.catatan + ' | Ref WA:' + it.ref })
+      .then(function () { ok++; next(); }).catch(function (e) { busy(btn, false); fail(e); });
+  })();
+}
+
 document.addEventListener('click', function (e) {
   var el = e.target.closest('[data-act]');
   if (!el || !H[el.dataset.act]) return;
