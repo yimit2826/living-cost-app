@@ -138,7 +138,8 @@ details.card>div{margin-top:10px}
     <div class="card">
       <h3 id="formTitle">Transaksi</h3>
       <div class="seg" id="fTipe"><button data-act="setTipe" data-t="keluar" class="on">Pengeluaran</button><button data-act="setTipe" data-t="masuk">Pemasukan</button><button data-act="setTipe" data-t="transfer">Transfer</button></div>
-      <label>Jumlah (Rp)</label><input id="fJumlah" type="number" inputmode="numeric" min="0" placeholder="0">
+      <div id="fValasWrap" class="hidden"><label id="fValasLbl">Jumlah valas</label><input id="fValas" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00"></div>
+      <label id="fJumlahLbl">Jumlah (Rp)</label><input id="fJumlah" type="number" inputmode="numeric" min="0" placeholder="0">
       <div id="fDescWrap"><label>Deskripsi</label><input id="fDesk" placeholder="mis. makan siang"></div>
       <label>Tanggal</label><input id="fTgl" type="date">
       <div id="fKatWrap"><label>Kategori</label><select id="fKat"></select></div>
@@ -499,7 +500,7 @@ function renderHome(d) {
   $('v-home').innerHTML = h;
   api('getAccounts').then(function (a) {
     $('homeAcc').className = '';
-    $('homeAcc').innerHTML = a.map(function (x) { return '<div class="row sp item" data-act="ledger" data-akun="' + esc(x.nama) + '" style="cursor:pointer"><span>' + esc(x.nama) + ' <span class="mut sm">' + esc(x.jenis) + '</span></span><b class="' + (x.saldo < 0 ? 'red' : '') + '">' + rp(x.saldo) + '</b></div>'; }).join('');
+    $('homeAcc').innerHTML = a.map(function (x) { return '<div class="row sp item" data-act="ledger" data-akun="' + esc(x.nama) + '" style="cursor:pointer"><span>' + esc(x.nama) + ' <span class="mut sm">' + esc(x.jenis) + '</span></span><b class="' + (x.saldo < 0 ? 'red' : '') + '" style="text-align:right">' + fmtVal(x.mataUang || 'IDR', x.saldo) + (x.mataUang && x.mataUang !== 'IDR' && x.saldoIdr ? '<br><span class="sm mut" style="font-weight:400">≈ ' + rp(x.saldoIdr) + '</span>' : '') + '</b></div>'; }).join('');
   }).catch(function () { $('homeAcc').textContent = 'Gagal memuat saldo'; });
 }
 
@@ -525,7 +526,7 @@ function loadTx() {
     r.items.forEach(function (t) {
       h += '<div class="item" data-act="txMenu" data-id="' + esc(t.id) + '"><div class="row sp"><span class="grow" style="overflow:hidden;text-overflow:ellipsis">' + esc(t.deskripsi) +
         (t.status === 'pending_review' ? '<span class="tag amb">review</span>' : '') + (/^Otomatis/.test(t.sumber || '') ? '<span class="tag">⚡ otomatis</span>' : '') + (t.fotoId ? '<span class="tag">🧾</span>' : '') + '</span>' + txLabelAmount(t) + '</div>' +
-        '<div class="sm mut">' + esc(t.label) + ' · ' + esc(t.tipe === 'transfer' ? (t.akun + ' → ' + t.akunTujuan) : (t.kategori + (t.akun ? ' · ' + t.akun : ''))) + '</div></div>';
+        '<div class="sm mut">' + esc(t.label) + ' · ' + esc(t.tipe === 'transfer' ? (t.akun + ' → ' + t.akunTujuan) : (t.kategori + (t.akun ? ' · ' + t.akun : ''))) + (t.jumlahValas ? ' · ' + esc(fmtVal(kurOf(t.akun) !== 'IDR' ? kurOf(t.akun) : kurOf(t.akunTujuan), t.jumlahValas)) : '') + '</div></div>';
     });
     h += '</div>';
     if (r.total > r.items.length) h += '<div class="sm mut r">Menampilkan ' + r.items.length + ' dari ' + r.total + '. Persempit dengan pencarian.</div>';
@@ -566,6 +567,16 @@ function fillSelect(id, arr, val) {
   if (val && arr.indexOf(val) >= 0) el.value = val;
 }
 function katList(tipe) { return tipe === 'masuk' ? st.boot.kategoriMasuk : st.boot.kategori.map(function (c) { return c.nama; }); }
+function kurOf(nama) { return ((st.boot && st.boot.mataUang) || {})[nama] || 'IDR'; }
+function fmtVal(kur, n) { return kur === 'IDR' ? rp(n) : kur + ' ' + Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function valasForm() {
+  var k1 = kurOf($('fAkun').value), k2 = st.tipe === 'transfer' ? kurOf($('fAkun2').value) : 'IDR';
+  var k = k1 !== 'IDR' ? k1 : k2;
+  $('fValasWrap').classList.toggle('hidden', k === 'IDR');
+  $('fValasLbl').textContent = 'Jumlah ' + k;
+  $('fJumlahLbl').textContent = k === 'IDR' ? 'Jumlah (Rp)' : 'Jumlah (Rp) — boleh kosong, dihitung dari kurs hari ini';
+  return k;
+}
 function setTipe(t, keep) {
   st.tipe = t;
   Array.prototype.forEach.call($('fTipe').children, function (b) { b.classList.toggle('on', b.dataset.t === t); });
@@ -574,9 +585,11 @@ function setTipe(t, keep) {
   $('fAkunLbl').textContent = t === 'transfer' ? 'Dari rekening' : (t === 'masuk' ? 'Masuk ke rekening' : 'Dibayar dari rekening');
   $('fDescWrap').querySelector('label').textContent = t === 'transfer' ? 'Deskripsi (opsional)' : 'Deskripsi';
   fillSelect('fKat', katList(t), keep);
+  if ($('fAkun').options.length) valasForm();
 }
 function initForm() {
-  if (!$('fAkun').options.length) { fillSelect('fAkun', st.boot.rekening); fillSelect('fAkun2', st.boot.rekening); }
+  if (!$('fAkun').options.length) { fillSelect('fAkun', st.boot.rekening); fillSelect('fAkun2', st.boot.rekening); $('fAkun').onchange = valasForm; $('fAkun2').onchange = valasForm; }
+  valasForm();
   if (!$('fKat').options.length) setTipe(st.tipe);
   if (!$('fTgl').value) $('fTgl').value = todayStr();
   $('formTitle').textContent = st.editId ? 'Ubah transaksi' : 'Transaksi baru';
@@ -587,7 +600,7 @@ function initForm() {
 }
 function resetForm() {
   st.editId = ''; st.rcpt = null; $('rcptBox').innerHTML = '';
-  ['fJumlah', 'fDesk', 'fCat', 'quick'].forEach(function (i) { $(i).value = ''; });
+  ['fJumlah', 'fValas', 'fDesk', 'fCat', 'quick'].forEach(function (i) { $(i).value = ''; });
   $('fTgl').value = todayStr(); setTipe('keluar'); initForm();
 }
 function startEdit(t) {
@@ -596,15 +609,18 @@ function startEdit(t) {
   $('fJumlah').value = t.jumlah; $('fDesk').value = t.tipe === 'transfer' && t.deskripsi === 'Transfer' ? '' : t.deskripsi;
   $('fTgl').value = t.tanggal; $('fCat').value = t.catatan || '';
   if (t.akun) $('fAkun').value = t.akun; if (t.akunTujuan) $('fAkun2').value = t.akunTujuan;
+  $('fValas').value = t.jumlahValas || '';
   initForm();
 }
 function readForm() {
   return { tipe: st.tipe, jumlah: Number($('fJumlah').value), deskripsi: $('fDesk').value, tanggal: $('fTgl').value,
-    kategori: st.tipe === 'transfer' ? '' : $('fKat').value, akun: $('fAkun').value, akunTujuan: st.tipe === 'transfer' ? $('fAkun2').value : '', catatan: $('fCat').value };
+    kategori: st.tipe === 'transfer' ? '' : $('fKat').value, akun: $('fAkun').value, akunTujuan: st.tipe === 'transfer' ? $('fAkun2').value : '', catatan: $('fCat').value, jumlahValas: Number($('fValas').value) || 0 };
 }
 function saveTx(btn) {
   var d = readForm();
-  if (!(d.jumlah > 0)) return toast('Isi jumlah dulu', true);
+  var kv = valasForm();
+  if (kv !== 'IDR' && !(d.jumlahValas > 0)) return toast('Isi jumlah ' + kv + ' dulu', true);
+  if (kv === 'IDR' && !(d.jumlah > 0)) return toast('Isi jumlah dulu', true);
   if (st.tipe !== 'transfer' && !d.deskripsi.trim()) return toast('Isi deskripsi dulu', true);
   var p;
   if (st.editId) p = api('updateTransaction', st.editId, d);
@@ -748,14 +764,15 @@ function loadSec(k) {
 function secHtml(rows, addAct, addLabel) { return rows + '<button class="btn alt full" style="margin-top:10px" data-act="' + addAct + '">+ ' + addLabel + '</button>'; }
 
 function renderAcc(box, list) {
-  box.innerHTML = secHtml(list.map(function (a) { return '<div class="item row sp" data-act="accEdit" data-n="' + esc(a.nama) + '"><span>' + esc(a.nama) + '<br><span class="sm mut">' + esc(a.jenis) + ' · saldo awal ' + rp(a.saldoAwal) + '</span></span><b class="' + (a.saldo < 0 ? 'red' : '') + '">' + rp(a.saldo) + '</b></div>'; }).join('') +
+  box.innerHTML = secHtml(list.map(function (a) { return '<div class="item row sp" data-act="accEdit" data-n="' + esc(a.nama) + '"><span>' + esc(a.nama) + '<br><span class="sm mut">' + esc(a.jenis) + (a.mataUang && a.mataUang !== 'IDR' ? ' · ' + esc(a.mataUang) : '') + ' · saldo awal ' + fmtVal(a.mataUang || 'IDR', a.saldoAwal) + '</span></span><b class="' + (a.saldo < 0 ? 'red' : '') + '">' + fmtVal(a.mataUang || 'IDR', a.saldo) + '</b></div>'; }).join('') +
     '<div class="sm mut" style="margin-top:8px">Bayar kartu kredit dari bank dicatat sebagai <b>Transfer</b> (Rekening Bank → Kartu Kredit) agar tidak terhitung dua kali.</div>', 'accAdd', 'Rekening baru');
 }
 function accForm(a) {
   return askForm(a ? 'Ubah rekening' : 'Rekening baru', [
     { k: 'nama', label: 'Nama', value: a ? a.nama : '' },
     { k: 'jenis', label: 'Jenis', type: 'select', options: ['Tunai', 'Bank', 'Tabungan', 'E-Wallet', 'Kartu Kredit'], value: a ? a.jenis : 'Bank' },
-    { k: 'saldoAwal', label: 'Saldo awal (Rp; kartu kredit isi 0 atau minus bila sudah ada tagihan)', type: 'number', value: a ? a.saldoAwal : 0 }]);
+    { k: 'mataUang', label: 'Mata uang rekening', type: 'select', options: ['IDR', 'AUD', 'USD', 'SGD', 'EUR', 'JPY', 'CNY', 'GBP', 'MYR', 'HKD'], value: a ? (a.mataUang || 'IDR') : 'IDR' },
+    { k: 'saldoAwal', label: 'Saldo awal (dalam mata uang rekening; kartu kredit isi 0 atau minus bila sudah ada tagihan)', type: 'number', value: a ? a.saldoAwal : 0 }]);
 }
 function renderCat(box, list) {
   box.innerHTML = secHtml(list.map(function (c) { return '<div class="item row sp" data-act="catEdit" data-n="' + esc(c.nama) + '"><span>' + esc(c.nama) + '<br><span class="sm mut">' + esc(c.kata || 'tanpa kata kunci') + '</span></span><b>' + (c.budget ? rp(c.budget) : '-') + '</b></div>'; }).join(''), 'catAdd', 'Kategori baru');
@@ -928,10 +945,11 @@ function openLedger(akun) {
     showLedger();
   }).catch(fail);
 }
-function ledgerDelta(t, akun) {
-  if (t.tipe === 'masuk') return t.akun === akun ? t.jumlah : 0;
-  if (t.tipe === 'keluar') return t.akun === akun ? -t.jumlah : 0;
-  var d = 0; if (t.akun === akun) d -= t.jumlah; if (t.akunTujuan === akun) d += t.jumlah; return d;
+function ledgerDelta(t, akun, kur) {
+  var n = (kur && kur !== 'IDR') ? (t.jumlahValas || 0) : t.jumlah;
+  if (t.tipe === 'masuk') return t.akun === akun ? n : 0;
+  if (t.tipe === 'keluar') return t.akun === akun ? -n : 0;
+  var d = 0; if (t.akun === akun) d -= n; if (t.akunTujuan === akun) d += n; return d;
 }
 function showLedger() {
   var akun = $('lgAkun').value, dari = $('lgDari').value, sampai = $('lgSampai').value;
@@ -944,9 +962,10 @@ function showLedger() {
     if (token !== showLedger.n) return;
     var items = r.items.slice().reverse();
     items.sort(function (a, b) { return a.tanggal < b.tanggal ? -1 : (a.tanggal > b.tanggal ? 1 : 0); });
+    var kur = acc.mataUang || 'IDR', F = function (n) { return fmtVal(kur, n); };
     var awal = acc.saldoAwal, rows = [], masuk = 0, keluar = 0;
     items.forEach(function (t) {
-      var d = ledgerDelta(t, akun);
+      var d = ledgerDelta(t, akun, kur);
       if (!d) return;
       if (t.tanggal < dari) { awal += d; return; }
       if (t.tanggal > sampai) return;
@@ -955,21 +974,23 @@ function showLedger() {
     });
     var saldo = awal;
     rows.forEach(function (x) { saldo += x.d; x.saldo = saldo; });
-    st.ledger = { akun: akun, dari: dari, sampai: sampai, awal: awal, akhir: saldo, masuk: masuk, keluar: keluar, rows: rows };
+    st.ledger = { akun: akun, dari: dari, sampai: sampai, awal: awal, akhir: saldo, masuk: masuk, keluar: keluar, rows: rows, kur: kur };
     var kk = acc.jenis === 'Kartu Kredit';
-    var h = '<div class="stats"><div class="stat"><small>Masuk</small><b class="grn">' + rpc(masuk) + '</b></div><div class="stat"><small>Keluar</small><b class="red">' + rpc(keluar) + '</b></div><div class="stat"><small>Saldo akhir</small><b class="' + (saldo < 0 ? 'red' : '') + '">' + rpc(saldo) + '</b></div></div>';
+    var C = kur === 'IDR' ? rpc : F;
+    var h = '<div class="stats"><div class="stat"><small>Masuk</small><b class="grn">' + C(masuk) + '</b></div><div class="stat"><small>Keluar</small><b class="red">' + C(keluar) + '</b></div><div class="stat"><small>Saldo akhir</small><b class="' + (saldo < 0 ? 'red' : '') + '">' + C(saldo) + '</b></div></div>';
+    if (kur !== 'IDR') h += '<div class="sm mut" style="margin-top:6px">Rekening ' + esc(kur) + ': semua angka dalam ' + esc(kur) + (acc.kurs ? ' (≈ ' + rp(saldo * acc.kurs) + ' dengan kurs ' + rp(acc.kurs) + ')' : '') + '.</div>';
     if (kk) h += '<div class="sm mut" style="margin-top:6px">Kartu kredit: saldo minus = tagihan yang belum dibayar.</div>';
-    h += '<div class="item row sp" style="margin-top:8px"><span class="mut">Saldo awal (' + esc(dari.split('-').reverse().join('-')) + ')</span><b class="' + (awal < 0 ? 'red' : '') + '">' + rp(awal) + '</b></div>';
+    h += '<div class="item row sp" style="margin-top:8px"><span class="mut">Saldo awal (' + esc(dari.split('-').reverse().join('-')) + ')</span><b class="' + (awal < 0 ? 'red' : '') + '">' + F(awal) + '</b></div>';
     if (!rows.length) h += '<div class="empty">Tidak ada transaksi di rentang ini.</div>';
     rows.forEach(function (x) {
       var t = x.t, lawan = t.tipe === 'transfer' ? (t.akun === akun ? '→ ' + t.akunTujuan : '← ' + t.akun) : '';
       h += '<div class="item"><div class="row sp"><span>' + esc(t.deskripsi) +
         (/^Otomatis/.test(t.sumber || '') ? ' <span class="tag">⚡</span>' : '') +
         (t.status === 'pending_review' ? ' <span class="tag amb">review</span>' : '') +
-        '</span><b class="' + (x.d < 0 ? 'red' : 'grn') + '" style="white-space:nowrap;margin-left:8px">' + (x.d < 0 ? '-' : '+') + rp(Math.abs(x.d)).replace('Rp ', 'Rp ') + '</b></div>' +
-        '<div class="row sp sm mut"><span>' + esc(t.label) + (lawan ? ' · ' + esc(lawan) : '') + '</span><span>Saldo ' + rp(x.saldo) + '</span></div></div>';
+        '</span><b class="' + (x.d < 0 ? 'red' : 'grn') + '" style="white-space:nowrap;margin-left:8px">' + (x.d < 0 ? '-' : '+') + F(Math.abs(x.d)) + '</b></div>' +
+        '<div class="row sp sm mut"><span>' + esc(t.label) + (lawan ? ' · ' + esc(lawan) : '') + '</span><span>Saldo ' + F(x.saldo) + '</span></div></div>';
     });
-    h += '<div class="item row sp"><b>Saldo akhir (' + esc(sampai.split('-').reverse().join('-')) + ')</b><b class="' + (saldo < 0 ? 'red' : '') + '">' + rp(saldo) + '</b></div>';
+    h += '<div class="item row sp"><b>Saldo akhir (' + esc(sampai.split('-').reverse().join('-')) + ')</b><b class="' + (saldo < 0 ? 'red' : '') + '">' + F(saldo) + '</b></div>';
     if (rows.length) h += '<button class="btn alt full" style="margin-top:10px" data-act="ledgerCsv">⬇️ Ekspor CSV</button>';
     $('lgOut').innerHTML = h;
   }).catch(function (e) { $('lgOut').innerHTML = '<div class="note bad">' + esc(e.message) + '</div>'; });
@@ -977,9 +998,10 @@ function showLedger() {
 function ledgerCsv() {
   var L = st.ledger; if (!L) return;
   var q = function (s) { s = String(s == null ? '' : s); return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  var out = ['Buku Besar;' + q(L.akun), 'Periode;' + L.dari + ' s/d ' + L.sampai, '', 'Tanggal;Keterangan;Masuk;Keluar;Saldo', L.dari + ';Saldo awal;;;' + Math.round(L.awal)];
-  L.rows.forEach(function (x) { out.push(x.t.tanggal + ';' + q(x.t.deskripsi) + ';' + (x.d > 0 ? Math.round(x.d) : '') + ';' + (x.d < 0 ? Math.round(-x.d) : '') + ';' + Math.round(x.saldo)); });
-  out.push(L.sampai + ';Saldo akhir;' + Math.round(L.masuk) + ';' + Math.round(L.keluar) + ';' + Math.round(L.akhir));
+  var R = function (n) { return L.kur === 'IDR' ? Math.round(n) : (Math.round(n * 100) / 100); };
+  var out = ['Buku Besar;' + q(L.akun) + ' (' + L.kur + ')', 'Periode;' + L.dari + ' s/d ' + L.sampai, '', 'Tanggal;Keterangan;Masuk;Keluar;Saldo', L.dari + ';Saldo awal;;;' + R(L.awal)];
+  L.rows.forEach(function (x) { out.push(x.t.tanggal + ';' + q(x.t.deskripsi) + ';' + (x.d > 0 ? R(x.d) : '') + ';' + (x.d < 0 ? R(-x.d) : '') + ';' + R(x.saldo)); });
+  out.push(L.sampai + ';Saldo akhir;' + R(L.masuk) + ';' + R(L.keluar) + ';' + R(L.akhir));
   var name = 'BukuBesar_' + L.akun.replace(/[^\w]+/g, '_') + '_' + L.dari + '_' + L.sampai + '.csv';
   shareFileOrDownload(new File(['\ufeff' + out.join('\r\n')], name, { type: 'text/csv' }), 'Buku besar ' + L.akun).catch(fail);
 }
@@ -1041,6 +1063,13 @@ function parseBankMsgs(text) {
       deskripsi: 'Debit rekening Danamon', jumlah: valas ? '' : Math.round(d.n), mataUang: d.kur, asli: d.n,
       catatan: 'Jam ' + d.jam + ' | Rek ' + d.rek + (valas ? ' | ' + d.kur + ' ' + d.n : '') });
   });
+  out.forEach(function (it) {
+    var k = kurOf(it.akun) !== 'IDR' ? kurOf(it.akun) : (it.tipe === 'transfer' ? kurOf(it.akunTujuan) : 'IDR');
+    if (k === 'IDR') return;
+    var m = new RegExp('\\b' + k + ' ([\\d.]+)').exec(it.catatan || '');
+    var n = m ? Number(m[1]) : (it.mataUang === k ? it.asli : 0);
+    if (n > 0) { it.jumlahValas = n; it.kurValas = k; }
+  });
   out.sort(function (a, b) { var x = a.tanggal + a.jam, y = b.tanggal + b.jam; return x < y ? -1 : (x > y ? 1 : 0); });
   var total = (s.match(/Nsb Yth|Dana masuk/gi) || []).length;
   var dikenali = out.reduce(function (n, x) { return n + x.ref.split(',').length; }, 0);
@@ -1061,7 +1090,7 @@ function pasteRead(btn) {
       var label = it.tipe === 'transfer' ? it.akun + ' → ' + it.akunTujuan : it.akun;
       h += '<div class="item"><div class="row sp" style="align-items:flex-start"><label style="margin:0;display:flex;gap:10px;align-items:flex-start;flex:1;text-align:left;color:var(--tx)"><input type="checkbox" id="pk' + i + '"' + (it.dobel ? '' : ' checked') + ' style="width:22px;height:22px;flex:0 0 22px;margin:2px 0 0"><span>' + esc(it.deskripsi) + '</span></label><b class="' + warna + '" style="margin-left:8px">' + (it.tipe === 'masuk' ? '+' : (it.tipe === 'transfer' ? '⇄' : '-')) + '</b></div>' +
         '<div class="sm mut">' + esc(it.tanggal.split('-').reverse().join('-')) + ' ' + esc(it.jam) + ' · ' + esc(label) + (it.dobel ? ' · <span class="amb">sudah tercatat</span>' : '') + '</div>' +
-        (it.mataUang !== 'IDR' ? '<div class="sm amb">' + esc(it.mataUang + ' ' + it.asli) + ': isi nominal dalam Rupiah</div>' : '') +
+        (it.jumlahValas ? '<div class="sm">' + esc(fmtVal(it.kurValas, it.jumlahValas)) + (it.jumlah ? '' : ' · nominal Rp boleh kosong (dihitung dari kurs)') + '</div>' : (it.mataUang !== 'IDR' ? '<div class="sm amb">' + esc(it.mataUang + ' ' + it.asli) + ': isi nominal dalam Rupiah</div>' : '')) +
         '<input id="pj' + i + '" type="number" inputmode="numeric" placeholder="Nominal Rp" value="' + esc(it.jumlah) + '" style="margin-top:4px"></div>';
     });
     h += '<button class="btn full" style="margin-top:10px" data-act="pasteSave">Simpan yang dicentang</button>';
@@ -1071,7 +1100,7 @@ function pasteRead(btn) {
 function pasteSave(btn) {
   var list = (st.paste || []).map(function (it, i) { return { it: it, on: $('pk' + i) && $('pk' + i).checked, j: Number($('pj' + i) && $('pj' + i).value) }; }).filter(function (x) { return x.on; });
   if (!list.length) { toast('Tidak ada yang dicentang', true); return; }
-  var kosong = list.filter(function (x) { return !(x.j > 0); });
+  var kosong = list.filter(function (x) { return !(x.j > 0) && !(x.it.jumlahValas > 0); });
   if (kosong.length) { toast('Isi nominal Rupiah untuk ' + kosong.length + ' transaksi', true); return; }
   busy(btn, true);
   var ok = 0, i = 0;
@@ -1081,7 +1110,7 @@ function pasteSave(btn) {
       $('pasteIn').value = ''; $('pasteBox').innerHTML = '<div class="note">' + ok + ' transaksi Danamon tersimpan.</div>'; st.paste = null; return;
     }
     var x = list[i++], it = x.it;
-    api('saveTransaction', { tipe: it.tipe, jumlah: x.j, deskripsi: it.deskripsi, tanggal: it.tanggal, akun: it.akun, akunTujuan: it.akunTujuan, catatan: it.catatan + ' | Ref WA:' + it.ref })
+    api('saveTransaction', { tipe: it.tipe, jumlah: x.j || 0, jumlahValas: it.jumlahValas || 0, deskripsi: it.deskripsi, tanggal: it.tanggal, akun: it.akun, akunTujuan: it.akunTujuan, catatan: it.catatan + ' | Ref WA:' + it.ref })
       .then(function () { ok++; next(); }).catch(function (e) { busy(btn, false); fail(e); });
   })();
 }
