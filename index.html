@@ -486,6 +486,7 @@ function renderHome(d) {
     if (b.budget > 0) h += '<div class="bar" style="margin:6px 0 2px"><i class="' + cls + '" style="width:' + Math.min(100, pct) + '%"></i></div><div class="sm mut">' + pct + '% dari budget ' + rp(b.budget) + '</div>';
     h += '</div>';
   });
+  if (d.diluarBiaya > 0) h += '<div class="sm mut" style="margin-top:8px">Di luar biaya hidup: ' + (d.diluarRincian || []).map(function (x) { return esc(x.kategori) + ' ' + rp(x.total); }).join(', ') + ' (tidak dihitung di pengeluaran & budget, tetap mengurangi sisa uang)</div>';
   h += '</div>';
   var mx = 1; d.trend.forEach(function (t) { mx = Math.max(mx, t.keluar, t.masuk); });
   h += '<div class="card"><h3>Tren 6 bulan</h3><div class="trend">' + d.trend.map(function (t) {
@@ -629,9 +630,10 @@ function saveTx(btn) {
     p = api('saveTransaction', d);
   }
   var savedYm = String(d.tanggal || '').slice(0, 7);
-  guard(btn, p).then(function () {
+  guard(btn, p).then(function (res) {
     var curYm = st.boot.hariIni.slice(0, 7), other = savedYm && savedYm !== curYm;
-    toast((st.editId ? 'Perubahan disimpan' : 'Tersimpan ✓') + (other ? ' di ' + ymLabel(savedYm) : ''));
+    toast((st.editId ? 'Perubahan disimpan' : 'Tersimpan ✓') + (other ? ' di ' + ymLabel(savedYm) : '') +
+      (res && res.dipelajari ? ' · diingat: ' + res.dipelajari + ' → ' + d.kategori + (res.diubah ? ' (+' + res.diubah + ' transaksi dirapikan)' : '') : ''));
     markDirty();
     if (savedYm) st.txYm = savedYm;
     var wasEdit = !!st.editId; resetForm();
@@ -775,14 +777,16 @@ function accForm(a) {
     { k: 'saldoAwal', label: 'Saldo awal (dalam mata uang rekening; kartu kredit isi 0 atau minus bila sudah ada tagihan)', type: 'number', value: a ? a.saldoAwal : 0 }]);
 }
 function renderCat(box, list) {
-  box.innerHTML = secHtml(list.map(function (c) { return '<div class="item row sp" data-act="catEdit" data-n="' + esc(c.nama) + '"><span>' + esc(c.nama) + '<br><span class="sm mut">' + esc(c.kata || 'tanpa kata kunci') + '</span></span><b>' + (c.budget ? rp(c.budget) : '-') + '</b></div>'; }).join(''), 'catAdd', 'Kategori baru');
+  box.innerHTML = secHtml(list.map(function (c) { return '<div class="item row sp" data-act="catEdit" data-n="' + esc(c.nama) + '"><span>' + esc(c.nama) + (c.biayaHidup === false ? ' <span class="tag amb">di luar biaya hidup</span>' : '') + '<br><span class="sm mut">' + esc(c.kata || 'tanpa kata kunci') + '</span></span><b>' + (c.budget ? rp(c.budget) : '-') + '</b></div>'; }).join('') +
+    '<div class="sm mut" style="margin-top:8px">Kategori transaksi yang kamu ubah akan diingat untuk merchant/penerima yang sama.</div><button class="btn alt sm" style="margin-top:8px" data-act="catTidy">🧹 Rapikan kategori "Lain-lain"</button>', 'catAdd', 'Kategori baru');
   st.more.cat = list;
 }
 function catForm(c) {
   return askForm(c ? 'Ubah kategori' : 'Kategori baru', [
     { k: 'nama', label: 'Nama', value: c ? c.nama : '' },
     { k: 'kata', label: 'Kata kunci pengenal (pisahkan koma)', value: c ? c.kata : '', placeholder: 'gofood,warung,kopi' },
-    { k: 'budget', label: 'Budget bulanan (Rp, 0 = tanpa budget)', type: 'number', value: c ? c.budget : 0 }]);
+    { k: 'budget', label: 'Budget bulanan (Rp, 0 = tanpa budget)', type: 'number', value: c ? c.budget : 0 },
+    { k: 'biayaHidup', label: 'Dihitung sebagai biaya hidup?', type: 'select', options: ['Ya', 'Tidak'], value: c && c.biayaHidup === false ? 'Tidak' : 'Ya' }]);
 }
 function renderRec(box, list) {
   box.innerHTML = secHtml(list.map(function (r) { return '<div class="item row sp" data-act="recEdit" data-id="' + esc(r.id) + '"><span>' + esc(r.deskripsi) + (r.aktif ? '' : ' <span class="tag amb">nonaktif</span>') + '<br><span class="sm mut">tiap tanggal ' + r.tanggal + ' · ' + esc(r.kategori) + (r.akun ? ' · ' + esc(r.akun) : '') + '</span></span><b class="' + (r.tipe === 'masuk' ? 'grn' : '') + '">' + rp(r.jumlah) + '</b></div>'; }).join('') +
@@ -918,6 +922,7 @@ var H = {
   ledgerCsv: function () { ledgerCsv(); },
   pasteRead: function (d, el) { pasteRead(el); },
   pasteSave: function (d, el) { pasteSave(el); },
+  catTidy: function (d, el) { guard(el, api('rapikanKategori')).then(function (r) { toast(r.diubah ? r.diubah + ' transaksi dirapikan' : 'Tidak ada yang perlu dirapikan'); markDirty(); }).catch(fail); },
   pinGo: function () { tryPin(); }
 };
 
