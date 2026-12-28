@@ -300,6 +300,14 @@ function guard(btn, p) { busy(btn, true); return p.then(function (v) { busy(btn,
 // ---------- dialog ----------
 function openModal(html) { var m = $('modal'); m.innerHTML = '<div>' + html + '</div>'; m.classList.remove('hidden'); }
 function closeModal() { $('modal').classList.add('hidden'); $('modal').innerHTML = ''; }
+// "-1.250.000" / "1.250.000,50" / "500.25" -> "-1250000" / "1250000.50" / "500.25"
+function normNum(v) {
+  var s = String(v == null ? '' : v).replace(/[\sRp]/gi, '');
+  var neg = /^-/.test(s); s = s.replace(/-/g, '');
+  if (/,/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+  else if ((s.match(/\./g) || []).length > 1 || /\.\d{3}$/.test(s)) s = s.replace(/\./g, '');
+  return s === '' ? '' : (neg ? '-' : '') + s;
+}
 function askForm(title, fields, okText) {
   return new Promise(function (resolve) {
     var h = '<h3>' + esc(title) + '</h3>';
@@ -309,14 +317,23 @@ function askForm(title, fields, okText) {
       if (f.type === 'select') {
         h += '<select id="' + id + '">' + f.options.map(function (o) { return '<option value="' + esc(o) + '"' + (String(o) === String(v) ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
       } else if (f.type === 'textarea') h += '<textarea id="' + id + '">' + esc(v) + '</textarea>';
+      else if (f.sign) h += '<div class="row" style="gap:6px"><input id="' + id + '" class="grow" type="text" inputmode="decimal" autocomplete="off" value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '"><button type="button" class="btn alt" data-sign="' + id + '" title="Ubah tanda plus/minus" style="min-width:52px;font-size:1.2em">±</button></div>' +
+        '<div class="sm mut" style="margin-top:2px">Tekan ± untuk membuat angka minus atau plus.</div>';
       else h += '<input id="' + id + '" type="' + (f.type || 'text') + '"' + (f.type === 'number' ? ' inputmode="numeric"' : '') + ' value="' + esc(v) + '" placeholder="' + esc(f.placeholder || '') + '">';
     });
     h += '<div class="row" style="margin-top:14px"><button class="btn grow" id="afOk">' + esc(okText || 'Simpan') + '</button><button class="btn alt" id="afNo">Batal</button></div>';
     openModal(h);
+    Array.prototype.forEach.call(document.querySelectorAll('#modal [data-sign]'), function (b) {
+      b.onclick = function () {
+        var inp = $(b.getAttribute('data-sign')), v = String(inp.value || '').trim();
+        if (!v || Number(v) === 0) { inp.value = '-'; inp.focus(); return; }
+        inp.value = v.charAt(0) === '-' ? v.slice(1) : '-' + v;
+      };
+    });
     $('afNo').onclick = function () { closeModal(); resolve(null); };
     $('afOk').onclick = function () {
       var out = {};
-      fields.forEach(function (f, i) { out[f.k] = $('af' + i).value; });
+      fields.forEach(function (f, i) { out[f.k] = f.sign ? normNum($('af' + i).value) : $('af' + i).value; });
       closeModal(); resolve(out);
     };
   });
@@ -501,7 +518,7 @@ function renderHome(d) {
   $('v-home').innerHTML = h;
   api('getAccounts').then(function (a) {
     $('homeAcc').className = '';
-    $('homeAcc').innerHTML = a.map(function (x) { return '<div class="row sp item" data-act="ledger" data-akun="' + esc(x.nama) + '" style="cursor:pointer"><span>' + esc(x.nama) + ' <span class="mut sm">' + esc(x.jenis) + '</span></span><b class="' + (x.saldo < 0 ? 'red' : '') + '" style="text-align:right">' + fmtVal(x.mataUang || 'IDR', x.saldo) + (x.mataUang && x.mataUang !== 'IDR' && x.saldoIdr ? '<br><span class="sm mut" style="font-weight:400">≈ ' + rp(x.saldoIdr) + '</span>' : '') + '</b></div>'; }).join('');
+    $('homeAcc').innerHTML = a.map(function (x) { return '<div class="row sp item" data-act="ledger" data-akun="' + esc(x.nama) + '" style="cursor:pointer"><span>' + esc(x.nama) + ' <span class="mut sm">' + esc(x.jenis) + '</span>' + bankBadge(x) + '</span><b class="' + (x.saldo < 0 ? 'red' : '') + '" style="text-align:right">' + fmtVal(x.mataUang || 'IDR', x.saldo) + (x.mataUang && x.mataUang !== 'IDR' && x.saldoIdr ? '<br><span class="sm mut" style="font-weight:400">≈ ' + rp(x.saldoIdr) + '</span>' : '') + '</b></div>'; }).join('');
   }).catch(function () { $('homeAcc').textContent = 'Gagal memuat saldo'; });
 }
 
@@ -774,7 +791,7 @@ function accForm(a) {
     { k: 'nama', label: 'Nama', value: a ? a.nama : '' },
     { k: 'jenis', label: 'Jenis', type: 'select', options: ['Tunai', 'Bank', 'Tabungan', 'E-Wallet', 'Kartu Kredit'], value: a ? a.jenis : 'Bank' },
     { k: 'mataUang', label: 'Mata uang rekening', type: 'select', options: ['IDR', 'AUD', 'USD', 'SGD', 'EUR', 'JPY', 'CNY', 'GBP', 'MYR', 'HKD'], value: a ? (a.mataUang || 'IDR') : 'IDR' },
-    { k: 'saldoAwal', label: 'Saldo awal (dalam mata uang rekening; kartu kredit isi 0 atau minus bila sudah ada tagihan)', type: 'number', value: a ? a.saldoAwal : 0 }]);
+    { k: 'saldoAwal', label: 'Saldo awal (dalam mata uang rekening; kartu kredit isi 0 atau minus bila sudah ada tagihan)', type: 'number', sign: true, value: a ? a.saldoAwal : 0 }]);
 }
 function renderCat(box, list) {
   box.innerHTML = secHtml(list.map(function (c) { return '<div class="item row sp" data-act="catEdit" data-n="' + esc(c.nama) + '"><span>' + esc(c.nama) + (c.biayaHidup === false ? ' <span class="tag amb">di luar biaya hidup</span>' : '') + '<br><span class="sm mut">' + esc(c.kata || 'tanpa kata kunci') + '</span></span><b>' + (c.budget ? rp(c.budget) : '-') + '</b></div>'; }).join('') +
@@ -919,6 +936,22 @@ var H = {
   ledgerClose: function () { closeModal(); },
   ledgerQuick: function (d) { var r = ledgerRange(d.k); $('lgDari').value = r[0]; $('lgSampai').value = r[1]; showLedger(); },
   ledgerShow: function () { showLedger(); },
+  saldoBankSet: function (d) {
+    var akun = d.akun;
+    askForm('Saldo bank ' + akun, [{ k: 'saldo', label: 'Saldo sekarang menurut aplikasi/mutasi bank (kartu kredit: tagihan ditulis minus)', type: 'number', sign: true, value: '' }], 'Simpan & cocokkan').then(function (v) {
+      if (!v) { openLedger(akun); return; }
+      api('saveSaldoBank', { akun: akun, saldo: v.saldo }).then(function () { toast('Saldo bank disimpan'); openLedger(akun); refreshHomeAcc(); }).catch(function (e) { fail(e); openLedger(akun); });
+    });
+  },
+  saldoAdjust: function (d) {
+    var akun = d.akun, a = (st.ledgerAccs || []).filter(function (x) { return x.nama === akun; })[0];
+    if (!a || !a.bank) return;
+    var sel = a.bank.selisih;
+    confirmBox('Buat transaksi "Adj saldo ' + akun + '" ' + (sel > 0 ? '+' : '-') + fmtVal(a.mataUang || 'IDR', Math.abs(sel)) + ' (kategori Penyesuaian Saldo, tidak dihitung biaya hidup)?', 'Sesuaikan', null, false).then(function (ok) {
+      if (!ok) { openLedger(akun); return; }
+      api('sesuaikanSaldo', akun).then(function () { toast('Saldo LC sudah disesuaikan'); openLedger(akun); refreshHomeAcc(); }).catch(function (e) { fail(e); openLedger(akun); });
+    });
+  },
   ledgerCsv: function () { ledgerCsv(); },
   pasteRead: function (d, el) { pasteRead(el); },
   pasteSave: function (d, el) { pasteSave(el); },
@@ -949,6 +982,25 @@ function openLedger(akun) {
     $('lgAkun').onchange = showLedger; $('lgDari').onchange = showLedger; $('lgSampai').onchange = showLedger;
     showLedger();
   }).catch(fail);
+}
+function bankCocok(x) { return x.bank && Math.abs(x.bank.selisih) < ((x.mataUang || 'IDR') === 'IDR' ? 1 : 0.01); }
+function bankBadge(x) {
+  if (!x.bank) return '';
+  if (bankCocok(x)) return ' <span class="tag" title="Saldo LC sama dengan saldo bank">✓</span>';
+  return '<br><span class="sm red">⚠️ selisih ' + fmtVal(x.mataUang || 'IDR', Math.abs(x.bank.selisih)) + ' dgn bank</span>';
+}
+function bankBox(acc) {
+  var kur = acc.mataUang || 'IDR', F = function (n) { return fmtVal(kur, n); };
+  var h = '<div class="item" style="margin-top:8px">';
+  if (acc.bank) {
+    var b = acc.bank, wkt = b.tanggal.split('-').reverse().join('-') + (b.jam ? ' ' + b.jam.slice(0, 5) : '');
+    h += '<div class="row sp"><span>🏦 Saldo menurut bank<br><span class="sm mut">' + esc(wkt) + ' · ' + esc(b.sumber || 'Manual') + '</span></span><b>' + F(b.saldo) + '</b></div>';
+    if (bankCocok(acc)) h += '<div class="sm grn" style="margin-top:4px">✓ Cocok dengan saldo LC pada waktu itu.</div>';
+    else h += '<div class="sm red" style="margin-top:4px">⚠️ Saldo LC pada waktu itu ' + F(b.lc) + ', selisih ' + (b.selisih > 0 ? '+' : '-') + F(Math.abs(b.selisih)) + '. Kemungkinan ada transaksi yang belum tercatat.</div>' +
+      '<button class="btn alt sm" style="margin-top:6px" data-act="saldoAdjust" data-akun="' + esc(acc.nama) + '">Sesuaikan saldo LC</button> ';
+  } else h += '<div class="sm mut">🏦 Belum ada saldo bank untuk dicocokkan. Isi saldo dari aplikasi bank untuk mengecek.</div>';
+  h += '<button class="btn alt sm" style="margin-top:6px" data-act="saldoBankSet" data-akun="' + esc(acc.nama) + '">✏️ Catat saldo bank sekarang</button></div>';
+  return h;
 }
 function ledgerDelta(t, akun, kur) {
   var n = (kur && kur !== 'IDR') ? (t.jumlahValas || 0) : t.jumlah;
@@ -985,6 +1037,7 @@ function showLedger() {
     var h = '<div class="stats"><div class="stat"><small>Masuk</small><b class="grn">' + C(masuk) + '</b></div><div class="stat"><small>Keluar</small><b class="red">' + C(keluar) + '</b></div><div class="stat"><small>Saldo akhir</small><b class="' + (saldo < 0 ? 'red' : '') + '">' + C(saldo) + '</b></div></div>';
     if (kur !== 'IDR') h += '<div class="sm mut" style="margin-top:6px">Rekening ' + esc(kur) + ': semua angka dalam ' + esc(kur) + (acc.kurs ? ' (≈ ' + rp(saldo * acc.kurs) + ' dengan kurs ' + rp(acc.kurs) + ')' : '') + '.</div>';
     if (kk) h += '<div class="sm mut" style="margin-top:6px">Kartu kredit: saldo minus = tagihan yang belum dibayar.</div>';
+    h += bankBox(acc);
     h += '<div class="item row sp" style="margin-top:8px"><span class="mut">Saldo awal (' + esc(dari.split('-').reverse().join('-')) + ')</span><b class="' + (awal < 0 ? 'red' : '') + '">' + F(awal) + '</b></div>';
     if (!rows.length) h += '<div class="empty">Tidak ada transaksi di rentang ini.</div>';
     rows.forEach(function (x) {
@@ -1126,6 +1179,7 @@ document.addEventListener('click', function (e) {
   H[el.dataset.act](el.dataset, el);
 });
 
+function refreshHomeAcc() { try { if (typeof loadHome === 'function') loadHome(); } catch (e) { } }
 function refreshBoot() { return api('getBootData').then(function (b) { st.boot = b; $('fKat').innerHTML = ''; $('fAkun').innerHTML = ''; $('rKat').innerHTML = ''; }).catch(fail); }
 
 // ================= PIN & START =================
