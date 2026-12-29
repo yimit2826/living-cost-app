@@ -483,8 +483,75 @@ function loadHome() {
     $('v-home').innerHTML = '<div class="note bad">Gagal memuat: ' + esc(e.message) + '</div><button class="btn" data-act="retryHome">Coba lagi</button>';
   });
 }
+// Versi tampilan (file ini). Dibandingkan dengan versi server (Code.gs yang di-deploy) dan pemindai email.
+var UI_VERSI = '2.26';
+// ---------- Tombol catat cepat ----------
+function quickBtnsHtml() {
+  if (!st.quick) return '<span class="spin"></span>';
+  if (!st.quick.length) return '<span class="sm mut">Belum ada tombol. Ketuk ✏️ Atur untuk menambah.</span>';
+  return st.quick.map(function (b) {
+    return '<button class="btn alt" data-act="quickAdd" data-i="' + b.i + '" style="min-width:96px;padding:10px 12px;line-height:1.25">' + esc(b.label) + '<br><b>' + rp(b.jumlah) + '</b></button>';
+  }).join('');
+}
+function loadQuick() {
+  api('getTombolCepat').then(function (q) { st.quick = q; var el = $('quickBtns'); if (el) el.innerHTML = quickBtnsHtml(); })
+    .catch(function () { var el = $('quickBtns'); if (el) el.innerHTML = '<span class="sm red">Gagal memuat tombol</span>'; });
+}
+function undoBar(msg, onUndo) {
+  var bar = $('undoBar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'undoBar'; document.body.appendChild(bar);
+    bar.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 12px 10px 16px;border-radius:24px;z-index:100;display:flex;gap:12px;align-items:center;max-width:92%;font-size:16px;box-shadow:0 4px 16px rgba(0,0,0,.25)'; }
+  bar.innerHTML = '<span>' + esc(msg) + '</span><button class="btn sm" style="background:#fff;color:#111827">Batal</button>';
+  bar.style.display = 'flex';
+  clearTimeout(bar._t);
+  bar.querySelector('button').onclick = function () { clearTimeout(bar._t); bar.style.display = 'none'; onUndo(); };
+  bar._t = setTimeout(function () { bar.style.display = 'none'; }, 6000);
+}
+function quickEditForm(list) {
+  var acc = (st.boot && st.boot.rekening) || [], kat = katList('keluar');
+  var opt = function (arr, v) { return arr.map(function (x) { return '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); };
+  var row = function (b, i) {
+    return '<div class="item" data-qrow="' + i + '" style="padding:8px 0"><div class="row" style="gap:6px"><input class="grow" data-q="label" placeholder="Nama, mis. Parkir" value="' + esc(b.label || '') + '">' +
+      '<input data-q="jumlah" inputmode="numeric" placeholder="Nominal" style="width:110px" value="' + esc(b.jumlah ? String(b.jumlah) : '') + '">' +
+      '<button class="btn ghost sm" data-qdel="' + i + '" title="Hapus">🗑️</button></div>' +
+      '<div class="row" style="gap:6px;margin-top:6px"><select class="grow" data-q="kategori">' + opt(kat, b.kategori || 'Parkir') + '</select><select class="grow" data-q="akun">' + opt(acc, b.akun || (acc.indexOf('Tunai') >= 0 ? 'Tunai' : acc[0])) + '</select></div></div>';
+  };
+  openModal('<h3>⚡ Atur tombol catat cepat</h3><div class="sm mut" style="margin-bottom:6px">Satu ketuk di Beranda langsung mencatat pengeluaran ini (tanggal & jam sekarang). Maksimal 12 tombol.</div>' +
+    '<div id="qList">' + list.map(row).join('') + '</div>' +
+    '<button class="btn alt sm" id="qAdd" style="margin-top:6px">+ Tambah tombol</button>' +
+    '<div class="row sp" style="margin-top:14px"><button class="btn ghost" id="qNo">Batal</button><button class="btn" id="qOk">Simpan</button></div>');
+  var ambil = function () {
+    return Array.prototype.map.call(document.querySelectorAll('#qList [data-qrow]'), function (r) {
+      var g = function (k) { return r.querySelector('[data-q="' + k + '"]').value; };
+      return { label: g('label').trim(), jumlah: String(g('jumlah')).replace(/[^\d]/g, ''), kategori: g('kategori'), akun: g('akun') };
+    }).filter(function (b) { return b.label || b.jumlah; });
+  };
+  var bind = function () {
+    Array.prototype.forEach.call(document.querySelectorAll('#qList [data-qdel]'), function (b) {
+      b.onclick = function () { var l = ambil(); l.splice(Number(b.getAttribute('data-qdel')), 1); quickEditForm(l); };
+    });
+  };
+  bind();
+  $('qAdd').onclick = function () { var l = ambil(); if (l.length >= 12) { toast('Maksimal 12 tombol', true); return; } l.push({ label: '', jumlah: '', kategori: 'Parkir' }); quickEditForm(l); };
+  $('qNo').onclick = closeModal;
+  $('qOk').onclick = function () {
+    var l = ambil();
+    guard($('qOk'), api('saveTombolCepat', l)).then(function () { closeModal(); toast('Tombol disimpan'); st.quick = null; loadQuick(); }).catch(fail);
+  };
+}
+function versiInfo() {
+  var v = (st.boot && st.boot.versi) || {}, srv = v.server || '?', pem = v.pemindai || '?';
+  var cek = v.cekEmail ? v.cekEmail.slice(8, 10) + '/' + v.cekEmail.slice(5, 7) + ' ' + v.cekEmail.slice(11, 16) : 'belum';
+  var h = '<div class="sm mut" style="text-align:center;margin:14px 0 4px;line-height:1.6">Living Cost · tampilan v' + UI_VERSI + ' · server v' + esc(srv) + ' · pemindai email v' + esc(pem) + '<br>email bank terakhir dicek: ' + esc(cek) + '</div>';
+  var beda = [];
+  if (srv !== '?' && srv !== UI_VERSI) beda.push(Number(srv) > Number(UI_VERSI) ? 'Tampilan belum terbaru: tutup aplikasi lalu buka lagi (1–2 kali).' : 'Server belum terbaru: di Apps Script lakukan Terapkan → Kelola deployment → Versi baru.');
+  if (pem !== '?' && srv !== '?' && pem !== srv) beda.push('Pemindai email masih v' + pem + ': pastikan Code.gs terbaru sudah disimpan (Ctrl+S), lalu tunggu 5 menit.');
+  if (beda.length) h += '<div class="note sm" style="margin-top:4px;background:#fef3c7;color:#92400e">⚠️ ' + beda.map(esc).join('<br>⚠️ ') + '</div>';
+  return h;
+}
 function renderHome(d) {
   var h = '<div class="row sp" style="margin-bottom:8px"><button class="btn ghost" data-act="homeMonth" data-d="-1">‹</button><b>' + esc(d.label) + '</b><button class="btn ghost" data-act="homeMonth" data-d="1">›</button></div>';
+  h += '<div class="card" style="padding:10px 12px;margin-bottom:10px"><div class="row sp" style="margin-bottom:6px"><b>⚡ Catat cepat</b><button class="btn ghost sm" data-act="quickEdit">✏️ Atur</button></div><div id="quickBtns" class="row" style="flex-wrap:wrap;gap:8px">' + quickBtnsHtml() + '</div></div>';
   h += '<div class="stats"><div class="stat"><small>Pemasukan</small><b class="grn">' + rpc(d.masuk) + '</b></div><div class="stat"><small>Pengeluaran</small><b class="red">' + rpc(d.keluar) + '</b></div><div class="stat"><small>Sisa uang</small><b class="' + (d.sisa < 0 ? 'red' : '') + '">' + rpc(d.sisa) + '</b></div></div><div style="height:12px"></div><button class="btn alt full" data-act="ledger" style="margin-bottom:12px">📒 Buku Besar rekening &amp; kartu</button>';
   if (d.pending > 0) h += '<div class="note info row sp"><span>📥 ' + d.pending + ' transaksi perlu review</span><button class="btn sm" data-act="goReview">Review</button></div>';
   if (!d.adaPemasukan && d.keluar > 0) h += '<div class="note info">Belum ada pemasukan bulan ini. Catat gaji lewat Tambah → Pemasukan agar "Sisa uang" akurat.</div>';
@@ -515,7 +582,9 @@ function renderHome(d) {
   else h += '<div class="row sp"><span class="mut">Tersedia (tunai + bank)</span><b>' + rp(f.tersedia) + '</b></div><div class="bar" style="margin:6px 0"><i style="width:' + f.persen + '%"></i></div><div class="sm mut">Target ' + rp(f.target) + ' (6x ' + rp(f.rataPengeluaran) + '). Cukup untuk ±' + f.bulanCukup + ' bulan.</div>';
   h += '</div>';
   h += '<div class="card"><div class="row sp"><h3 style="margin:0">Saldo rekening <span class="sm mut" style="font-weight:400">(ketuk untuk buku besar)</span></h3><button class="btn ghost sm" data-act="shareSummary">Kirim ringkasan ke WA</button></div><div id="homeAcc" class="sm mut" style="margin-top:6px"><span class="spin"></span></div></div>';
+  h += versiInfo();
   $('v-home').innerHTML = h;
+  if (!st.quick) loadQuick();
   api('getAccounts').then(function (a) {
     $('homeAcc').className = '';
     $('homeAcc').innerHTML = a.map(function (x) { return '<div class="row sp item" data-act="ledger" data-akun="' + esc(x.nama) + '" style="cursor:pointer"><span>' + esc(x.nama) + ' <span class="mut sm">' + esc(x.jenis) + '</span>' + bankBadge(x) + '</span><b class="' + (x.saldo < 0 ? 'red' : '') + '" style="text-align:right">' + fmtVal(x.mataUang || 'IDR', x.saldo) + (x.mataUang && x.mataUang !== 'IDR' && x.saldoIdr ? '<br><span class="sm mut" style="font-weight:400">≈ ' + rp(x.saldoIdr) + '</span>' : '') + '</b></div>'; }).join('');
@@ -936,6 +1005,18 @@ var H = {
   ledgerClose: function () { closeModal(); },
   ledgerQuick: function (d) { var r = ledgerRange(d.k); $('lgDari').value = r[0]; $('lgSampai').value = r[1]; showLedger(); },
   ledgerShow: function () { showLedger(); },
+  quickAdd: function (d, el) {
+    if (el) el.disabled = true;
+    api('catatCepat', Number(d.i)).then(function (r) {
+      if (el) el.disabled = false;
+      st.dirty.tx = true; st.dirty.home = true;
+      undoBar('✓ ' + r.label + ' ' + rp(r.jumlah) + ' dicatat (' + r.akun + ')', function () {
+        api('deleteTransaction', r.id).then(function () { toast('Dibatalkan'); loadHome(); }).catch(fail);
+      });
+      loadHome();
+    }).catch(function (e) { if (el) el.disabled = false; fail(e); });
+  },
+  quickEdit: function () { quickEditForm((st.quick || []).map(function (b) { return { label: b.label, jumlah: b.jumlah, kategori: b.kategori, akun: b.akun }; })); },
   saldoBankSet: function (d) {
     var akun = d.akun;
     askForm('Saldo bank ' + akun, [{ k: 'saldo', label: 'Saldo sekarang menurut aplikasi/mutasi bank (kartu kredit: tagihan ditulis minus)', type: 'number', sign: true, value: '' }], 'Simpan & cocokkan').then(function (v) {
