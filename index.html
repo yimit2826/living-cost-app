@@ -484,7 +484,34 @@ function loadHome() {
   });
 }
 // Versi tampilan (file ini). Dibandingkan dengan versi server (Code.gs yang di-deploy) dan pemindai email.
-var UI_VERSI = '2.26';
+var UI_VERSI = '2.27';
+// ---------- Alarm pencatatan & tagihan kartu kredit (v2.27) ----------
+function tglPendek(s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) : '-'; }
+function kesehatanHtml(list) {
+  if (!list.length) return '';
+  return '<div class="note bad"><b>🩺 Pencatatan otomatis perlu dicek</b>' + list.map(function (k) { return '<div class="sm" style="margin-top:4px">• ' + esc(k.pesan) + '</div>'; }).join('') +
+    '<button class="btn ghost sm" data-act="kesehatanAll" style="margin-top:6px;padding-left:0">Lihat status semua sumber</button></div>';
+}
+function kartuHtml(list) {
+  if (!list.length) return '';
+  var diatur = list.filter(function (k) { return !k.belumDiatur; }), belum = list.filter(function (k) { return k.belumDiatur; });
+  var h = '<div class="card"><h3 style="margin:0 0 6px">💳 Tagihan kartu kredit</h3>';
+  diatur.forEach(function (k) {
+    var status, cls = '';
+    if (!k.tagihan) status = '<span class="grn">Tidak ada tagihan</span>';
+    else if (k.lunas) status = '<span class="grn">✓ Lunas</span>';
+    else if (k.hariLagi != null && k.hariLagi < 0) { status = '<b class="red">Lewat ' + (-k.hariLagi) + ' hari!</b>'; cls = 'red'; }
+    else if (k.hariLagi != null && k.hariLagi <= 3) { status = '<b class="red">' + (k.hariLagi === 0 ? 'Hari ini!' : k.hariLagi + ' hari lagi') + '</b>'; cls = 'red'; }
+    else status = '<span class="mut">' + (k.hariLagi != null ? k.hariLagi + ' hari lagi' : '') + '</span>';
+    h += '<div class="item" data-act="ledger" data-akun="' + esc(k.kartu) + '" style="cursor:pointer"><div class="row sp"><b>' + esc(k.kartu) + '</b>' + status + '</div>' +
+      '<div class="row sp sm" style="margin-top:2px"><span class="mut">Tagihan ' + tglPendek(k.tglCetak) + (k.jatuhTempo ? ' · jatuh tempo ' + tglPendek(k.jatuhTempo) : '') + '</span><b class="' + cls + '">' + (k.tagihan && !k.lunas ? 'Sisa ' + rp(k.sisa) : rp(k.tagihan)) + '</b></div>' +
+      (k.dibayar ? '<div class="sm mut">Sudah dibayar ' + rp(k.dibayar) + '</div>' : '') +
+      '<div class="sm mut">Pemakaian sejak cetak: ' + rp(k.pemakaian) + ' (masuk tagihan ' + tglPendek(k.cetakBerikut) + ')</div></div>';
+  });
+  if (belum.length) h += '<div class="sm mut" style="margin-top:6px">' + belum.map(function (k) { return esc(k.kartu); }).join(', ') + ': isi <b>tanggal cetak</b> &amp; <b>jatuh tempo</b> di Lainnya → Rekening supaya tagihannya terhitung.</div>';
+  return h + '</div>';
+}
+
 // ---------- Tombol catat cepat ----------
 function quickBtnsHtml() {
   if (!st.quick) return '<span class="spin"></span>';
@@ -554,6 +581,7 @@ function renderHome(d) {
   h += '<div class="card" style="padding:10px 12px;margin-bottom:10px"><div class="row sp" style="margin-bottom:6px"><b>⚡ Catat cepat</b><button class="btn ghost sm" data-act="quickEdit">✏️ Atur</button></div><div id="quickBtns" class="row" style="flex-wrap:wrap;gap:8px">' + quickBtnsHtml() + '</div></div>';
   h += '<div class="stats"><div class="stat"><small>Pemasukan</small><b class="grn">' + rpc(d.masuk) + '</b></div><div class="stat"><small>Pengeluaran</small><b class="red">' + rpc(d.keluar) + '</b></div><div class="stat"><small>Sisa uang</small><b class="' + (d.sisa < 0 ? 'red' : '') + '">' + rpc(d.sisa) + '</b></div></div><div style="height:12px"></div><button class="btn alt full" data-act="ledger" style="margin-bottom:12px">📒 Buku Besar rekening &amp; kartu</button>';
   if (d.pending > 0) h += '<div class="note info row sp"><span>📥 ' + d.pending + ' transaksi perlu review</span><button class="btn sm" data-act="goReview">Review</button></div>';
+  if (d.isCurrent !== false) { h += kesehatanHtml(d.kesehatan || []); h += kartuHtml(d.kartu || []); }
   if (!d.adaPemasukan && d.keluar > 0) h += '<div class="note info">Belum ada pemasukan bulan ini. Catat gaji lewat Tambah → Pemasukan agar "Sisa uang" akurat.</div>';
   if (d.prediksi) {
     var p = d.prediksi;
@@ -860,7 +888,9 @@ function accForm(a) {
     { k: 'nama', label: 'Nama', value: a ? a.nama : '' },
     { k: 'jenis', label: 'Jenis', type: 'select', options: ['Tunai', 'Bank', 'Tabungan', 'E-Wallet', 'Kartu Kredit'], value: a ? a.jenis : 'Bank' },
     { k: 'mataUang', label: 'Mata uang rekening', type: 'select', options: ['IDR', 'AUD', 'USD', 'SGD', 'EUR', 'JPY', 'CNY', 'GBP', 'MYR', 'HKD'], value: a ? (a.mataUang || 'IDR') : 'IDR' },
-    { k: 'saldoAwal', label: 'Saldo awal (dalam mata uang rekening; kartu kredit isi 0 atau minus bila sudah ada tagihan)', type: 'number', sign: true, value: a ? a.saldoAwal : 0 }]);
+    { k: 'saldoAwal', label: 'Saldo awal (dalam mata uang rekening; kartu kredit isi 0 atau minus bila sudah ada tagihan)', type: 'number', sign: true, value: a ? a.saldoAwal : 0 },
+    { k: 'tglCetak', label: 'Khusus kartu kredit: tanggal cetak tagihan (1–31)', type: 'number', value: a && a.tglCetak ? a.tglCetak : '' },
+    { k: 'jatuhTempo', label: 'Khusus kartu kredit: tanggal jatuh tempo (1–31)', type: 'number', value: a && a.jatuhTempo ? a.jatuhTempo : '' }]);
 }
 function renderCat(box, list) {
   box.innerHTML = secHtml(list.map(function (c) { return '<div class="item row sp" data-act="catEdit" data-n="' + esc(c.nama) + '"><span>' + esc(c.nama) + (c.biayaHidup === false ? ' <span class="tag amb">di luar biaya hidup</span>' : '') + '<br><span class="sm mut">' + esc(c.kata || 'tanpa kata kunci') + '</span></span><b>' + (c.budget ? rp(c.budget) : '-') + '</b></div>'; }).join('') +
@@ -1015,6 +1045,14 @@ var H = {
       });
       loadHome();
     }).catch(function (e) { if (el) el.disabled = false; fail(e); });
+  },
+  kesehatanAll: function () {
+    api('getKesehatan').then(function (l) {
+      openModal('<h3>🩺 Status pencatatan otomatis</h3><div class="sm mut" style="margin-bottom:6px">Waktu terakhir tiap sumber terlihat. Sumber yang diam terlalu lama diberi tanda ⚠️.</div>' +
+        l.map(function (k) { return '<div class="item row sp"><span>' + (k.ok ? '✅ ' : '⚠️ ') + esc(k.sumber) + (k.pesan ? '<br><span class="sm red">' + esc(k.pesan) + '</span>' : '') + '</span><span class="sm mut" style="white-space:nowrap;flex-shrink:0;margin-left:8px">' + esc(k.terakhir ? tglPendek(k.terakhir) + ' ' + k.terakhir.slice(11, 16) : 'belum ada') + '</span></div>'; }).join('') +
+        '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="kNo">Tutup</button></div>');
+      $('kNo').onclick = closeModal;
+    }).catch(fail);
   },
   quickEdit: function () { quickEditForm((st.quick || []).map(function (b) { return { label: b.label, jumlah: b.jumlah, kategori: b.kategori, akun: b.akun }; })); },
   saldoBankSet: function (d) {
